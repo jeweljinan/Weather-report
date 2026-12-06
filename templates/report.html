@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% block title %}{{ r.location.name }} – Weather Report{% endblock %}
+{% block content %}
+{% set s = r.stats %}
+<section class="card">
+  <div class="report-head">
+    <div>
+      <h1>{{ r.location.display_name }}</h1>
+      <p class="muted">{{ s.start.strftime('%d %b %Y') }} – {{ s.end.strftime('%d %b %Y') }} · {{ s.days }} days ·
+        {{ '%.4f'|format(r.location.latitude) }}, {{ '%.4f'|format(r.location.longitude) }}</p>
+    </div>
+    <div class="actions">
+      <a class="primary btn" href="{{ url_for('report_file', report_id=r.report_id, filename=pdf_name, download=1) }}">Download PDF</a>
+      <a class="btn" href="{{ url_for('report_file', report_id=r.report_id, filename=pdf_name) }}" target="_blank">View PDF</a>
+      <a class="btn" href="{{ url_for('report_file', report_id=r.report_id, filename=csv_name, download=1) }}">Download CSV</a>
+    </div>
+  </div>
+
+  <div class="kpis">
+    <div><span>Average temperature</span><strong>{{ '%.1f'|format(s.avg_temp_c) }} °C</strong></div>
+    <div><span>Highest temperature</span><strong>{{ '%.1f'|format(s.max_temp_c) }} °C</strong><small>{{ s.max_temp_date.strftime('%d %b %Y') }}</small></div>
+    <div><span>Lowest temperature</span><strong>{{ '%.1f'|format(s.min_temp_c) }} °C</strong><small>{{ s.min_temp_date.strftime('%d %b %Y') }}</small></div>
+    <div><span>Average humidity</span><strong>{{ '%.0f'|format(s.avg_humidity_pct) }} %</strong></div>
+    <div><span>Total rainfall</span><strong>{{ '%.1f'|format(s.total_rain_mm) }} mm</strong><small>{{ s.rainy_days }} rainy days</small></div>
+    <div><span>Max daily rainfall</span><strong>{{ '%.1f'|format(s.max_daily_rain_mm or 0) }} mm</strong>{% if s.max_daily_rain_date %}<small>{{ s.max_daily_rain_date.strftime('%d %b %Y') }}</small>{% endif %}</div>
+  </div>
+</section>
+
+<section class="card">
+  <h2>Observations</h2>
+  <ul>{% for o in r.observations %}<li>{{ o }}</li>{% endfor %}</ul>
+  <p><strong>Conclusion.</strong> {{ r.conclusion }}</p>
+  <p class="muted small">Data quality: {{ r.cleaning.raw_rows }} raw records, {{ r.cleaning.duplicates_removed }} duplicates removed,
+    {{ r.cleaning.total_missing }} missing values ({{ r.cleaning.values_interpolated }} interpolated),
+    {{ r.cleaning.empty_rows_dropped }} empty days dropped.</p>
+</section>
+
+<section class="card">
+  <h2>Charts</h2>
+  {% for key, alt in [('temperature','Daily maximum and minimum temperature'), ('rainfall','Daily rainfall'), ('humidity','Daily relative humidity')] %}
+    <img class="chart" src="{{ url_for('report_file', report_id=r.report_id, filename=key ~ '.png') }}" alt="{{ alt }} chart">
+  {% endfor %}
+</section>
+
+<section class="card">
+  <h2>Processed data (first 10 rows)</h2>
+  <div class="table-wrap">
+  <table>
+    <thead><tr><th>Date</th><th>Max °C</th><th>Min °C</th><th>Mean °C</th><th>Humidity %</th><th>Rain mm</th></tr></thead>
+    <tbody>
+    {% for row in preview %}
+      <tr><td>{{ row.date.strftime('%Y-%m-%d') }}</td><td>{{ row.temp_max_c }}</td><td>{{ row.temp_min_c }}</td>
+          <td>{{ row.temp_mean_c }}</td><td>{{ row.humidity_mean_pct }}</td><td>{{ row.precipitation_mm }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  <p class="muted small">Full dataset available via “Download CSV”.</p>
+</section>
+<p><a href="{{ url_for('index') }}">← New report</a></p>
+{% endblock %}
