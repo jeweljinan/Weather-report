@@ -39,3 +39,4 @@ Thumbs.db
 # Project-specific
 .cache/
 output/
+samples-out/
