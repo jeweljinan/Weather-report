@@ -33,3 +33,9 @@ output/
 Thumbs.db
 
 # Note: samples/ (PDF, CSV, PNG) is intentionally tracked as assignment deliverables.
+# Streamlit
+.streamlit/secrets.toml
+
+# Project-specific
+.cache/
+output/

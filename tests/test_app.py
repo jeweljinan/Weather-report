@@ -68,3 +68,69 @@ def test_api_failure_shows_message(client):
 def test_path_traversal_blocked(client):
     assert client.get("/files/..%2F..%2Fetc/passwd").status_code == 404
     assert client.get("/files/x_20250101_20250102_abcdef12/app.py").status_code == 404
+
+
+# ---- regressions found during manual user testing
+def _post_with(client, payload, start, end):
+    loc = api.Location("Kolkata", 22.57, 88.36, "India", "West Bengal", "Asia/Kolkata")
+    with mock.patch.object(api, "geocode", return_value=loc), \
+         mock.patch.object(api, "fetch_daily_weather", return_value=payload):
+        return client.post("/report", data={"city": "Kolkata", "start": start.isoformat(), "end": end.isoformat()})
+
+
+def test_single_day_report(client):
+    day = date.today() - timedelta(days=10)
+    r = _post_with(client, fake_payload(day, 1), day, day)
+    html = r.data.decode()
+    assert r.status_code == 200 and "· 1 day ·" in html and "1 days" not in html
+
+
+def test_missing_humidity_and_partial_temps_render(client):
+    start = date.today() - timedelta(days=40)
+    p = fake_payload(start, 20)
+    for k in ("relative_humidity_2m_mean", "relative_humidity_2m_max", "relative_humidity_2m_min"):
+        p["daily"][k] = [None] * 20
+    p["daily"]["temperature_2m_max"][5:8] = [None] * 3
+    r = _post_with(client, p, start, start + timedelta(days=19))
+    assert r.status_code == 200 and "n/a" in r.data.decode()
+
+
+def test_get_report_redirects_home(client):
+    r = client.get("/report")
+    assert r.status_code == 302 and r.headers["Location"].endswith("/")
+
+
+def test_range_message_is_readable(client):
+    r = client.post("/report", data={"city": "Kolkata", "start": "2015-01-01", "end": "2024-12-31"})
+    assert r.status_code == 400 and b"5 years" in r.data
+
+
+def test_old_reports_cleaned_up(tmp_path):
+    import os, time
+    from weather_report.pipeline import cleanup_old_reports
+    old, new = tmp_path / "old", tmp_path / "new"
+    old.mkdir(); new.mkdir()
+    os.utime(old, (time.time() - 48 * 3600,) * 2)
+    assert cleanup_old_reports(tmp_path, max_age_hours=24) == 1
+    assert not old.exists() and new.exists()
+
+
+def test_concurrent_chart_generation_is_isolated(tmp_path):
+    """Charts drawn in parallel threads must not bleed into each other."""
+    import hashlib
+    from concurrent.futures import ThreadPoolExecutor
+    from weather_report import charts, processing
+
+    def render(i):
+        df, _ = processing.clean(processing.to_dataframe(fake_payload(date(2025, 1, 1), 30 + i % 2 * 30)))
+        out = tmp_path / str(i)
+        paths = charts.generate_all(df, f"City{i % 2}", out)
+        return i % 2, tuple(hashlib.md5(p.read_bytes()).hexdigest() for p in paths.values())
+
+    with ThreadPoolExecutor(8) as ex:
+        results = list(ex.map(render, range(16)))
+    by_kind = {}
+    for kind, h in results:
+        by_kind.setdefault(kind, set()).add(h)
+    assert all(len(v) == 1 for v in by_kind.values())
+    assert by_kind[0] != by_kind[1]

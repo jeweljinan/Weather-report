@@ -16,7 +16,7 @@ from reportlab.platypus import (Image, KeepTogether, Paragraph, SimpleDocTemplat
                                 Spacer, Table, TableStyle)
 
 from .api import Location
-from .processing import CleaningReport
+from .processing import CleaningReport, plural
 
 ACCENT = colors.HexColor("#257de0")
 INK = colors.HexColor("#191919")
@@ -128,7 +128,7 @@ def build_pdf(
         ["City", location.display_name],
         ["Coordinates", f"{abs(location.latitude):.4f}° {'N' if location.latitude >= 0 else 'S'}, "
                         f"{abs(location.longitude):.4f}° {'E' if location.longitude >= 0 else 'W'}"],
-        ["Date range", f"{stats['start']:%d %b %Y} – {stats['end']:%d %b %Y} ({stats['days']} days)"],
+        ["Date range", f"{stats['start']:%d %b %Y} – {stats['end']:%d %b %Y} ({stats['days']} day{'s' if stats['days'] != 1 else ''})"],
         ["Report generated", generated.strftime("%d %b %Y, %H:%M")],
     ]
     story.append(_table(meta, [35 * mm, width - 35 * mm], header=False))
@@ -167,15 +167,18 @@ def build_pdf(
         ["Minimum temperature", _fmt(stats["min_temp_c"], " °C"), f"{stats['min_temp_date']:%d %b %Y}" if stats["min_temp_date"] else ""],
         ["Average diurnal range", _fmt(stats["avg_temp_range_c"], " °C"), "max − min"],
         ["Average relative humidity", _fmt(stats["avg_humidity_pct"], " %"), ""],
-        ["Total rainfall", _fmt(stats["total_rain_mm"], " mm"), f"{stats['rain_days_reported']} days reported"],
+        ["Total rainfall", _fmt(stats["total_rain_mm"], " mm"), f"{stats['rain_days_reported']} day{'s' if stats['rain_days_reported'] != 1 else ''} reported"],
         ["Maximum daily rainfall", _fmt(stats["max_daily_rain_mm"], " mm"), f"{stats['max_daily_rain_date']:%d %b %Y}" if stats["max_daily_rain_date"] else ""],
         ["Rainy days (≥ 1 mm)", str(stats["rainy_days"]), ""],
     ]
     story.append(_table(rows, [70 * mm, 40 * mm, width - 110 * mm]))
 
-    q = (f"Data quality: {cleaning.raw_rows} raw records; {cleaning.duplicates_removed} duplicate(s) removed; "
-         f"{cleaning.invalid_values} invalid value(s) discarded; {cleaning.total_missing} missing value(s) found, "
-         f"{cleaning.values_interpolated} filled by interpolation; {cleaning.empty_rows_dropped} empty day(s) dropped. "
+    q = (f"Data quality: {plural(cleaning.raw_rows, 'raw record')}; "
+         f"{plural(cleaning.duplicates_removed, 'duplicate')} removed; "
+         f"{plural(cleaning.invalid_values, 'invalid value')} discarded; "
+         f"{plural(cleaning.total_missing, 'missing value')} found, "
+         f"{cleaning.values_interpolated} filled by interpolation; "
+         f"{plural(cleaning.empty_rows_dropped, 'empty day')} dropped. "
          f"Missing rainfall is excluded from totals rather than estimated.")
     story += [Spacer(1, 4), Paragraph(q, s["small"])]
 

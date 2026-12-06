@@ -36,8 +36,8 @@
 <script>
   const form = document.getElementById('report-form');
   document.querySelectorAll('.presets button').forEach(b => b.addEventListener('click', () => {
-    const end = new Date(form.end.max);
-    const start = new Date(end); start.setDate(end.getDate() - (+b.dataset.days - 1));
+    const end = new Date(form.end.max + 'T00:00:00Z');          // work in UTC: no DST/timezone drift
+    const start = new Date(end); start.setUTCDate(end.getUTCDate() - (+b.dataset.days - 1));
     form.end.value = end.toISOString().slice(0, 10);
     form.start.value = start.toISOString().slice(0, 10);
   }));

@@ -10,17 +10,18 @@ formatted PDF report with ReportLab. A command-line interface is included too.
 | Requirement | Implementation |
 |---|---|
 | City + date range input | Flask form (city with suggestions, date pickers, quick-range buttons) and CLI |
-| Geocoding | Open-Meteo Geocoding API; `"Kharagpur, West Bengal, India"` uses the state/country to choose between places with the same name |
+| Geocoding | Open-Meteo Geocoding API; `"Kharagpur, West Bengal, India"` uses the state/country to choose between places with the same name. Also accepts input without commas (`Kolkata West Bengal`) and common abbreviations (`USA`, `UK`, `WB`) |
 | Weather parameters | Daily max / min / mean temperature, mean (and min/max) relative humidity, precipitation |
 | Data processing | Duplicate dates removed, impossible values discarded, short temperature/humidity gaps (≤ 3 days) interpolated, empty days (archive lag) dropped; missing rainfall is **not** invented |
 | Statistics | Avg / max / min temperature (with dates), avg humidity, total rainfall, max daily rainfall, rainy days, diurnal range, monthly breakdown |
 | Trends | Linear temperature trend, hottest/coldest days, wet/dry spells, rainfall concentration, humidity–rain correlation, warmest/wettest months |
 | Charts (Matplotlib) | Daily temperature (max/min), daily rainfall, daily humidity, all with titles, axis labels and units |
 | PDF (ReportLab) | City, coordinates, date range, generation date, KPI summary, stats table, data-quality note, monthly table, charts, observations, conclusion |
-| Error handling | Input validation (dates, range ≤ 5 years, past dates only, from 1940), API timeouts/connection/HTTP errors, unknown cities, all shown as friendly messages |
+| Error handling | Input validation (dates, range ≤ 5 years, past dates only, from 1940), unknown cities, API timeouts/connection/HTTP/rate-limit errors (automatic retry with backoff), all shown as friendly messages |
+| Multi-user safety | Thread-safe chart rendering, atomic cache writes, unique folder per report, reports auto-deleted after 24 h |
 
 **Bonus items done:** CSV export of processed data · on-disk API response cache (24 h) ·
-unit tests (26, pytest) · Dockerfile.
+unit tests (42, pytest) · Dockerfile.
 
 ## Project structure
 

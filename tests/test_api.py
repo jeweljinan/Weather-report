@@ -61,7 +61,8 @@ def test_http_error_raises_api_error():
             api.geocode("Kolkata")
 
 
-def test_timeout_raises_api_error():
+def test_timeout_raises_api_error(monkeypatch):
+    monkeypatch.setattr(api.config, "RETRY_BACKOFF_SECONDS", 0)
     with mock.patch.object(api.requests, "get", side_effect=requests.Timeout):
         with pytest.raises(api.WeatherAPIError, match="timed out"):
             api.geocode("Kolkata")
@@ -72,3 +73,69 @@ def test_cache_prevents_second_request():
         api.geocode("Kharagpur")
         api.geocode("Kharagpur")
     assert get.call_count == 1
+
+
+# ---- regressions found during manual user testing
+US_RESULTS = {"results": [
+    {"name": "New York", "latitude": 40.71, "longitude": -74.0, "country": "United States",
+     "country_code": "US", "admin1": "New York", "population": 8_000_000},
+]}
+RU_RESULTS = {"results": [
+    {"name": "Moscow", "latitude": 55.75, "longitude": 37.6, "country": "Russia",
+     "country_code": "RU", "admin1": "Moscow", "population": 10_000_000},
+]}
+
+
+@pytest.mark.parametrize("query", ["New York, USA", "New York, US", "New York, United States"])
+def test_country_abbreviations(query):
+    with mock.patch.object(api.requests, "get", return_value=fake_response(body=US_RESULTS)):
+        assert api.geocode(query).country == "United States"
+
+
+def test_state_abbreviation():
+    with mock.patch.object(api.requests, "get", return_value=fake_response(body=RESULTS)):
+        assert api.geocode("Kharagpur, WB").admin1 == "West Bengal"
+
+
+def test_short_code_does_not_substring_match():
+    # "us" must not match inside "Russia"
+    with mock.patch.object(api.requests, "get", return_value=fake_response(body=RU_RESULTS)):
+        with pytest.raises(api.CityNotFoundError):
+            api.geocode("Moscow, US")
+
+
+def test_city_without_commas_falls_back_to_shorter_name():
+    def fake_get(url, params, timeout):
+        return fake_response(body=RESULTS if params["name"] == "Kharagpur" else {})
+    with mock.patch.object(api.requests, "get", side_effect=fake_get):
+        loc = api.geocode("Kharagpur Bihar")
+    assert loc.admin1 == "Bihar"
+
+
+def test_non_dict_response_is_api_error():
+    with mock.patch.object(api.requests, "get", return_value=fake_response(body=["unexpected"])):
+        with pytest.raises(api.WeatherAPIError, match="unexpected"):
+            api.geocode("Kolkata")
+
+
+def test_retries_transient_failures_then_succeeds(monkeypatch):
+    monkeypatch.setattr(api.config, "RETRY_BACKOFF_SECONDS", 0)
+    responses = [requests.Timeout(), fake_response(503, {"error": True}), fake_response(body=RESULTS)]
+    with mock.patch.object(api.requests, "get", side_effect=responses) as get:
+        assert api.geocode("Kharagpur").admin1 == "West Bengal"
+    assert get.call_count == 3
+
+
+def test_gives_up_after_max_retries(monkeypatch):
+    monkeypatch.setattr(api.config, "RETRY_BACKOFF_SECONDS", 0)
+    with mock.patch.object(api.requests, "get", side_effect=requests.ConnectionError) as get:
+        with pytest.raises(api.WeatherAPIError, match="connect"):
+            api.geocode("Kolkata")
+    assert get.call_count == api.config.MAX_RETRIES + 1
+
+
+def test_rate_limit_message(monkeypatch):
+    monkeypatch.setattr(api.config, "RETRY_BACKOFF_SECONDS", 0)
+    with mock.patch.object(api.requests, "get", return_value=fake_response(429, {"error": True})):
+        with pytest.raises(api.WeatherAPIError, match="rate-limiting"):
+            api.geocode("Kolkata")

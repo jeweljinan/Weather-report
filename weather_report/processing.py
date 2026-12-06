@@ -24,6 +24,11 @@ NUMERIC_COLUMNS = [c for c in COLUMN_MAP.values() if c != "date"]
 INTERPOLATE_COLUMNS = [c for c in NUMERIC_COLUMNS if c != "precipitation_mm"]
 
 
+def plural(n: int, word: str) -> str:
+    """plural(1, "day") -> '1 day'; plural(3, "day") -> '3 days'."""
+    return f"{n} {word}{'' if n == 1 else 's'}"
+
+
 # --------------------------------------------------------------------------- validation
 def parse_date(value: str, label: str) -> date:
     try:
@@ -42,7 +47,8 @@ def validate_date_range(start: date, end: date, today: date | None = None) -> No
     if end >= today:
         raise ValueError("End date must be in the past (historical data only).")
     if (end - start).days + 1 > config.MAX_RANGE_DAYS:
-        raise ValueError(f"Date range is limited to {config.MAX_RANGE_DAYS} days.")
+        raise ValueError(f"Date range is limited to {config.MAX_RANGE_YEARS} years "
+                         f"({config.MAX_RANGE_DAYS} days). Please choose a shorter range.")
 
 
 # --------------------------------------------------------------------------- cleaning
@@ -222,8 +228,8 @@ def detect_trends(df: pd.DataFrame, stats: dict) -> list[str]:
         dry_spell = _longest_run(rain.fillna(0) < config.RAINY_DAY_MM)
         wet_spell = _longest_run(rain.fillna(0) >= config.RAINY_DAY_MM)
         obs.append(f"Rain (≥ {config.RAINY_DAY_MM:g} mm) fell on {stats['rainy_days']} of "
-                   f"{stats['rain_days_reported']} days ({pct:.0f}%). Longest dry spell: "
-                   f"{dry_spell} days; longest wet spell: {wet_spell} days.")
+                   f"{plural(stats['rain_days_reported'], 'day')} ({pct:.0f}%). Longest dry spell: "
+                   f"{plural(dry_spell, 'day')}; longest wet spell: {plural(wet_spell, 'day')}.")
         total = stats["total_rain_mm"]
         if total > 0 and stats["max_daily_rain_mm"]:
             share = 100 * stats["max_daily_rain_mm"] / total
@@ -266,5 +272,5 @@ def conclusion(stats: dict) -> str:
                  if rain_rate >= 0.5 else "largely dry")
     return (f"Overall the period was {temp_word} and {hum_word}, averaging {avg_t:.1f} °C with "
             f"{hum:.0f}% relative humidity, and {rain_word} with {stats['total_rain_mm']:.1f} mm of "
-            f"rain over {stats['days']} days (≈{rain_rate:.1f} mm/day).") if avg_t is not None and hum is not None \
+            f"rain over {plural(stats['days'], 'day')} (≈{rain_rate:.1f} mm/day).") if avg_t is not None and hum is not None \
         else "Insufficient data to characterise the period."

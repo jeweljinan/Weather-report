@@ -18,10 +18,14 @@ DAILY_VARIABLES = [
     "precipitation_sum",
 ]
 
-REQUEST_TIMEOUT = 20          # seconds
+REQUEST_TIMEOUT = 30          # seconds per attempt
+MAX_RETRIES = 2               # extra attempts for timeouts / 429 / 5xx
+RETRY_BACKOFF_SECONDS = 1.0   # 1 s, then 2 s
 CACHE_TTL_SECONDS = 24 * 3600  # historical data rarely changes
 EARLIEST_DATE = "1940-01-01"  # Open-Meteo archive starts in 1940
-MAX_RANGE_DAYS = 366 * 5      # keep reports/charts readable
+MAX_RANGE_YEARS = 5
+MAX_RANGE_DAYS = 366 * MAX_RANGE_YEARS  # keep reports/charts readable
+REPORT_RETENTION_HOURS = 24   # generated reports older than this are deleted
 RAINY_DAY_MM = 1.0            # WMO convention for a "rainy day"
 
 # Chart palette (validated categorical slots, light mode)

@@ -6,8 +6,8 @@
   <div class="report-head">
     <div>
       <h1>{{ r.location.display_name }}</h1>
-      <p class="muted">{{ s.start.strftime('%d %b %Y') }} – {{ s.end.strftime('%d %b %Y') }} · {{ s.days }} days ·
-        {{ '%.4f'|format(r.location.latitude) }}, {{ '%.4f'|format(r.location.longitude) }}</p>
+      <p class="muted">{{ s.start|day }} – {{ s.end|day }} · {{ s.days|plural('day') }} ·
+        {{ r.location.latitude|num(4) }}, {{ r.location.longitude|num(4) }}</p>
     </div>
     <div class="actions">
       <a class="primary btn" href="{{ url_for('report_file', report_id=r.report_id, filename=pdf_name, download=1) }}">Download PDF</a>
@@ -17,12 +17,12 @@
   </div>
 
   <div class="kpis">
-    <div><span>Average temperature</span><strong>{{ '%.1f'|format(s.avg_temp_c) }} °C</strong></div>
-    <div><span>Highest temperature</span><strong>{{ '%.1f'|format(s.max_temp_c) }} °C</strong><small>{{ s.max_temp_date.strftime('%d %b %Y') }}</small></div>
-    <div><span>Lowest temperature</span><strong>{{ '%.1f'|format(s.min_temp_c) }} °C</strong><small>{{ s.min_temp_date.strftime('%d %b %Y') }}</small></div>
-    <div><span>Average humidity</span><strong>{{ '%.0f'|format(s.avg_humidity_pct) }} %</strong></div>
-    <div><span>Total rainfall</span><strong>{{ '%.1f'|format(s.total_rain_mm) }} mm</strong><small>{{ s.rainy_days }} rainy days</small></div>
-    <div><span>Max daily rainfall</span><strong>{{ '%.1f'|format(s.max_daily_rain_mm or 0) }} mm</strong>{% if s.max_daily_rain_date %}<small>{{ s.max_daily_rain_date.strftime('%d %b %Y') }}</small>{% endif %}</div>
+    <div><span>Average temperature</span><strong>{{ s.avg_temp_c|num(1, ' °C') }}</strong></div>
+    <div><span>Highest temperature</span><strong>{{ s.max_temp_c|num(1, ' °C') }}</strong><small>{{ s.max_temp_date|day }}</small></div>
+    <div><span>Lowest temperature</span><strong>{{ s.min_temp_c|num(1, ' °C') }}</strong><small>{{ s.min_temp_date|day }}</small></div>
+    <div><span>Average humidity</span><strong>{{ s.avg_humidity_pct|num(0, ' %') }}</strong></div>
+    <div><span>Total rainfall</span><strong>{{ s.total_rain_mm|num(1, ' mm') }}</strong><small>{{ s.rainy_days|plural('rainy day') }}</small></div>
+    <div><span>Max daily rainfall</span><strong>{{ s.max_daily_rain_mm|num(1, ' mm') }}</strong>{% if s.max_daily_rain_date %}<small>{{ s.max_daily_rain_date|day }}</small>{% endif %}</div>
   </div>
 </section>
 
@@ -30,9 +30,9 @@
   <h2>Observations</h2>
   <ul>{% for o in r.observations %}<li>{{ o }}</li>{% endfor %}</ul>
   <p><strong>Conclusion.</strong> {{ r.conclusion }}</p>
-  <p class="muted small">Data quality: {{ r.cleaning.raw_rows }} raw records, {{ r.cleaning.duplicates_removed }} duplicates removed,
-    {{ r.cleaning.total_missing }} missing values ({{ r.cleaning.values_interpolated }} interpolated),
-    {{ r.cleaning.empty_rows_dropped }} empty days dropped.</p>
+  <p class="muted small">Data quality: {{ r.cleaning.raw_rows|plural('raw record') }}, {{ r.cleaning.duplicates_removed|plural('duplicate') }} removed,
+    {{ r.cleaning.total_missing|plural('missing value') }} ({{ r.cleaning.values_interpolated }} interpolated),
+    {{ r.cleaning.empty_rows_dropped|plural('empty day') }} dropped.</p>
 </section>
 
 <section class="card">
@@ -49,8 +49,8 @@
     <thead><tr><th>Date</th><th>Max °C</th><th>Min °C</th><th>Mean °C</th><th>Humidity %</th><th>Rain mm</th></tr></thead>
     <tbody>
     {% for row in preview %}
-      <tr><td>{{ row.date.strftime('%Y-%m-%d') }}</td><td>{{ row.temp_max_c }}</td><td>{{ row.temp_min_c }}</td>
-          <td>{{ row.temp_mean_c }}</td><td>{{ row.humidity_mean_pct }}</td><td>{{ row.precipitation_mm }}</td></tr>
+      <tr><td>{{ row.date.strftime('%Y-%m-%d') }}</td><td>{{ row.temp_max_c|num }}</td><td>{{ row.temp_min_c|num }}</td>
+          <td>{{ row.temp_mean_c|num }}</td><td>{{ row.humidity_mean_pct|num(0) }}</td><td>{{ row.precipitation_mm|num }}</td></tr>
     {% endfor %}
     </tbody>
   </table>

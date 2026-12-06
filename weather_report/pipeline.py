@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import re
+import shutil
+import time
 import uuid
 from dataclasses import dataclass
 from datetime import date, datetime
@@ -68,3 +70,21 @@ def generate_report(
 
     return ReportResult(report_id, location, stats, observations, conclusion, cleaning, monthly, df,
                         out_dir, pdf_path, csv_path, chart_paths)
+
+
+def cleanup_old_reports(output_root: Path | None = None, max_age_hours: float | None = None) -> int:
+    """Delete generated report folders older than the retention period. Returns count removed."""
+    root = output_root or config.OUTPUT_DIR
+    max_age = (max_age_hours if max_age_hours is not None else config.REPORT_RETENTION_HOURS) * 3600
+    if not root.is_dir():
+        return 0
+    removed = 0
+    now = time.time()
+    for d in root.iterdir():
+        try:
+            if d.is_dir() and now - d.stat().st_mtime > max_age:
+                shutil.rmtree(d)
+                removed += 1
+        except OSError:  # another request may be removing it at the same time
+            continue
+    return removed
