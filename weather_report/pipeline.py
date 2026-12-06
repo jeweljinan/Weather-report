@@ -41,9 +41,11 @@ def generate_report(
     output_root: Path | None = None,
     use_cache: bool = True,
     today: date | None = None,
+    location: api.Location | None = None,
 ) -> ReportResult:
+    """Build a report. ``location`` (e.g. picked from autocomplete) skips text geocoding."""
     processing.validate_date_range(start, end, today=today)
-    location = api.geocode(city, use_cache=use_cache)
+    location = location or api.geocode(city, use_cache=use_cache)
     payload = api.fetch_daily_weather(location, start, end, use_cache=use_cache)
 
     raw = processing.to_dataframe(payload)

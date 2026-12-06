@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from xml.sax.saxutils import escape
 from pathlib import Path
 
 import pandas as pd
@@ -121,7 +122,7 @@ def build_pdf(
     # ---- header
     story += [
         Paragraph("Historical Weather Report", s["title"]),
-        Paragraph(location.display_name, s["subtitle"]),
+        Paragraph(escape(location.display_name), s["subtitle"]),
         Spacer(1, 6),
     ]
     meta = [
@@ -214,9 +215,9 @@ def build_pdf(
     # ---- observations & conclusion
     story.append(KeepTogether([
         Paragraph("Observations", s["h2"]),
-        *[Paragraph(o, s["bullet"], bulletText="•") for o in observations],
+        *[Paragraph(escape(o), s["bullet"], bulletText="•") for o in observations],
     ]))
-    story.append(KeepTogether([Paragraph("Conclusion", s["h2"]), Paragraph(conclusion, s["body"])]))
+    story.append(KeepTogether([Paragraph("Conclusion", s["h2"]), Paragraph(escape(conclusion), s["body"])]))
 
     doc.build(story,
               onFirstPage=lambda c, d: _on_page(c, d, location, generated),

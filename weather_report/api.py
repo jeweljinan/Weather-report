@@ -35,10 +35,27 @@ class Location:
     country: str = ""
     admin1: str = ""
     timezone: str = "auto"
+    id: int | None = None  # Open-Meteo geocoding id, when known
 
     @property
     def display_name(self) -> str:
         return ", ".join(p for p in (self.name, self.admin1, self.country) if p)
+
+    @classmethod
+    def from_result(cls, r: dict) -> "Location":
+        return cls(
+            name=r.get("name", ""),
+            latitude=float(r["latitude"]),
+            longitude=float(r["longitude"]),
+            country=r.get("country", ""),
+            admin1=r.get("admin1", ""),
+            timezone=r.get("timezone", "auto"),
+            id=r.get("id"),
+        )
+
+    def to_dict(self) -> dict:
+        return {"id": self.id, "label": self.display_name, "name": self.name, "admin1": self.admin1,
+                "country": self.country, "latitude": self.latitude, "longitude": self.longitude}
 
 
 # --------------------------------------------------------------------------- cache
@@ -131,6 +148,15 @@ def _search(name: str, use_cache: bool) -> list[dict]:
 
 
 def _qualifier_matches(qualifier: str, result: dict) -> bool:
+    """True if a state/country hint fits the result. A multi-word hint matches either as a
+    whole ("West Bengal") or word by word ("Kerala India" -> admin1 + country)."""
+    words = qualifier.split()
+    if len(words) > 1 and not _single_qualifier_matches(qualifier, result):
+        return all(_single_qualifier_matches(w, result) for w in words)
+    return _single_qualifier_matches(qualifier, result)
+
+
+def _single_qualifier_matches(qualifier: str, result: dict) -> bool:
     q = qualifier.lower().strip(" .")
     targets = {q, ALIASES.get(q, q), ALIASES.get(qualifier.lower(), q)}
     fields = [str(result.get(k, "")).lower() for k in ("admin1", "admin2", "admin3", "country")]
@@ -140,54 +166,90 @@ def _qualifier_matches(qualifier: str, result: dict) -> bool:
                for t in targets if len(t) > 1)
 
 
-def geocode(query: str, use_cache: bool = True) -> Location:
-    """Resolve a free-text city such as "Kharagpur, West Bengal, India" to coordinates.
-
-    The geocoding API only matches on the place name, so the text before the first
-    comma is searched and the remaining parts (state / country) are used to choose
-    between same-named places. Without commas ("Kolkata West Bengal") progressively
-    shorter leading word groups are tried, with the leftover words as qualifiers.
-    Common abbreviations such as USA, UK and WB are understood.
-    """
+def _normalise(query: str) -> list[str]:
     query = " ".join((query or "").split())
     if not query:
         raise ValueError("City name must not be empty.")
     parts = [p.strip() for p in query.split(",") if p.strip()]
     if not parts or len(parts[0]) < 2:
         raise ValueError("City name must be at least 2 characters long.")
+    return parts
 
-    # Candidate (search name, qualifiers) pairs to try in order.
+
+def _candidate_attempts(parts: list[str]) -> list[tuple[str, list[str]]]:
+    """(search name, qualifiers) pairs, most likely first.
+
+    The state/country may come before or after the city ("Thrissur, Kerala" or
+    "Kerala, Thrissur"; with or without commas), so every part / word group is tried
+    as the place name with the rest used as qualifiers.
+    """
     attempts: list[tuple[str, list[str]]] = [(parts[0], parts[1:])]
+    attempts += [(parts[i], parts[:i] + parts[i + 1:]) for i in range(1, len(parts))]
     words = parts[0].split()
-    if len(parts) == 1 and len(words) > 1:
-        for cut in range(len(words) - 1, 0, -1):
-            attempts.append((" ".join(words[:cut]), [" ".join(words[cut:])]))
+    if len(parts) == 1 and 1 < len(words) <= 6:
+        # every contiguous word span as the name (longest first), the words around it as
+        # qualifiers: "Kerala Thrissur India" -> name "Thrissur", qualifiers Kerala + India
+        for size in range(len(words) - 1, 0, -1):
+            for i in range(len(words) - size + 1):
+                quals = [" ".join(words[:i]), " ".join(words[i + size:])]
+                attempts.append((" ".join(words[i:i + size]), [q for q in quals if q]))
+    return attempts
 
-    name, qualifiers, results = parts[0], parts[1:], []
-    for name, qualifiers in attempts:
-        results = _search(name, use_cache)
-        if results and (not qualifiers or any(_qualifier_matches(q, r) for q in qualifiers for r in results)):
-            break
-        if results and len(attempts) == 1:
-            break
-    if not results:
-        raise CityNotFoundError(f"No location found for '{query}'. Check the spelling.")
 
+def _rank(results: list[dict], qualifiers: list[str]) -> list[dict]:
     def score(r: dict) -> tuple[int, int]:
         return sum(_qualifier_matches(q, r) for q in qualifiers), int(r.get("population") or 0)
+    return sorted(results, key=score, reverse=True)
 
-    if qualifiers and max(score(r)[0] for r in results) == 0:
-        raise CityNotFoundError(
-            f"Found '{name}' but none in '{', '.join(qualifiers)}'. Check the state/country spelling."
-        )
-    best = max(results, key=score)
-    return Location(
-        name=best.get("name", name),
-        latitude=float(best["latitude"]),
-        longitude=float(best["longitude"]),
-        country=best.get("country", ""),
-        admin1=best.get("admin1", ""),
-        timezone=best.get("timezone", "auto"),
+
+def search_places(query: str, limit: int = 8, use_cache: bool = True) -> list[Location]:
+    """Suggestions for an autocomplete box. Prefix search ("thri" -> Thrissur) plus the
+    same state/country handling as :func:`geocode` ("kerala thrissur")."""
+    parts = _normalise(query)
+    for name, quals in _candidate_attempts(parts):
+        found = _search(name, use_cache)
+        if quals:
+            found = [r for r in found if any(_qualifier_matches(q, r) for q in quals)]
+        if found:
+            return [Location.from_result(r) for r in _rank(found, quals)[:limit]]
+    return []
+
+
+def location_by_id(place_id: int, use_cache: bool = True) -> Location:
+    """Look up an exact place chosen from the autocomplete list."""
+    if not isinstance(place_id, int) or place_id <= 0:
+        raise ValueError("Invalid place id.")
+    try:
+        r = _get_json(config.GEOCODING_GET_URL, {"id": place_id}, use_cache=use_cache)
+    except WeatherAPIError as exc:
+        if "404" in str(exc) or "400" in str(exc):
+            raise CityNotFoundError("The selected place could not be found. Please search again.") from exc
+        raise
+    if "latitude" not in r or "longitude" not in r:
+        raise CityNotFoundError("The selected place could not be found. Please search again.")
+    return Location.from_result(r)
+
+
+def geocode(query: str, use_cache: bool = True) -> Location:
+    """Resolve free text such as "Kharagpur, West Bengal, India" or "kerala thrissur" to the
+    single best-matching place. Used when no suggestion was picked (and by the CLI).
+    Common abbreviations such as USA, UK and WB are understood.
+    """
+    parts = _normalise(query)
+    first_found: tuple[str, list[str], list[dict]] | None = None
+    for cand_name, cand_quals in _candidate_attempts(parts):
+        found = _search(cand_name, use_cache)
+        if not found:
+            continue
+        if not cand_quals or any(_qualifier_matches(q, r) for q in cand_quals for r in found):
+            return Location.from_result(_rank(found, cand_quals)[0])
+        first_found = first_found or (cand_name, cand_quals, found)
+    if first_found is None:
+        raise CityNotFoundError(f"No location found for '{' '.join(parts)}'. Check the spelling.")
+    name, quals, _ = first_found
+    raise CityNotFoundError(
+        f"Found '{name}' but none in '{', '.join(quals)}'. Check the state/country spelling, "
+        "or pick a place from the suggestions."
     )
 
 

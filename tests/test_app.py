@@ -134,3 +134,50 @@ def test_concurrent_chart_generation_is_isolated(tmp_path):
         by_kind.setdefault(kind, set()).add(h)
     assert all(len(v) == 1 for v in by_kind.values())
     assert by_kind[0] != by_kind[1]
+
+
+# ---- autocomplete
+def test_places_endpoint(client):
+    loc = api.Location("Thrissur", 10.52, 76.21, "India", "Kerala", "Asia/Kolkata", id=1254187)
+    with mock.patch.object(api, "search_places", return_value=[loc]):
+        r = client.get("/api/places?q=thri")
+    assert r.status_code == 200
+    assert r.get_json() == [{"id": 1254187, "label": "Thrissur, Kerala, India", "name": "Thrissur",
+                             "admin1": "Kerala", "country": "India", "latitude": 10.52, "longitude": 76.21}]
+
+
+def test_places_endpoint_short_query_and_api_error(client):
+    assert client.get("/api/places?q=t").get_json() == []
+    with mock.patch.object(api, "search_places", side_effect=api.WeatherAPIError("down")):
+        r = client.get("/api/places?q=thri")
+    assert r.status_code == 502 and r.get_json()["error"] == "down"
+
+
+def test_report_with_selected_place_uses_id_not_text(client):
+    loc = api.Location("Thrissur", 10.52, 76.21, "India", "Kerala", "Asia/Kolkata", id=1254187)
+    start = date.today() - timedelta(days=40)
+    with mock.patch.object(api, "location_by_id", return_value=loc) as by_id, \
+         mock.patch.object(api, "geocode") as geo, \
+         mock.patch.object(api, "fetch_daily_weather", return_value=fake_payload(start, 10)):
+        r = client.post("/report", data={"city": "anything the user typed", "place_id": "1254187",
+                                         "start": start.isoformat(), "end": (start + timedelta(days=9)).isoformat()})
+    assert r.status_code == 200 and "Thrissur, Kerala, India" in r.data.decode()
+    by_id.assert_called_once_with(1254187)
+    geo.assert_not_called()
+
+
+@pytest.mark.parametrize("bad", ["abc", "-1", "1; DROP", "9" * 20])
+def test_report_rejects_tampered_place_id(client, bad):
+    r = client.post("/report", data={"city": "Kolkata", "place_id": bad, "start": "2025-01-01", "end": "2025-01-10"})
+    assert r.status_code == 400 and b"Invalid place selection" in r.data
+
+
+def test_pdf_handles_markup_characters_in_names(client):
+    loc = api.Location("Fort <Kochi> & Co", 9.96, 76.24, "India", "Kerala", "Asia/Kolkata")
+    start = date.today() - timedelta(days=40)
+    with mock.patch.object(api, "geocode", return_value=loc), \
+         mock.patch.object(api, "fetch_daily_weather", return_value=fake_payload(start, 10)):
+        r = client.post("/report", data={"city": "x y", "start": start.isoformat(),
+                                         "end": (start + timedelta(days=9)).isoformat()})
+    assert r.status_code == 200
+    assert "Fort &lt;Kochi&gt; &amp; Co" in r.data.decode()   # HTML-escaped on the page too

@@ -2,16 +2,21 @@
 {% block content %}
 <section class="card">
   <h1>Generate a weather report</h1>
-  <p class="muted">Enter a city (optionally with state and country to disambiguate) and a past date range.
+  <p class="muted">Start typing a city and pick it from the suggestions, then choose a past date range.
      The app fetches daily data, analyses it and builds a downloadable PDF report.</p>
 
   {% if error %}<div class="alert" role="alert">{{ error }}</div>{% endif %}
 
   <form method="post" action="{{ url_for('create_report') }}" id="report-form">
     <label for="city">City</label>
-    <input id="city" name="city" list="city-list" value="{{ form.city }}" required maxlength="120"
-           placeholder="e.g. Kolkata, West Bengal, India">
-    <datalist id="city-list">{% for c in cities %}<option value="{{ c }}">{% endfor %}</datalist>
+    <div class="combo">
+      <input id="city" name="city" value="{{ form.city }}" required maxlength="120" autocomplete="off"
+             placeholder="Start typing a city, e.g. Thrissur" role="combobox" aria-autocomplete="list"
+             aria-expanded="false" aria-controls="city-options" aria-describedby="city-status">
+      <ul id="city-options" role="listbox" hidden></ul>
+    </div>
+    <input type="hidden" name="place_id" id="place_id" value="{{ form.place_id or '' }}">
+    <small id="city-status" class="hint" aria-live="polite">{% if form.place_id %}✓ Place selected{% else %}Pick a suggestion for an exact match, or type “City, State, Country”.{% endif %}</small>
 
     <div class="row">
       <div>
@@ -34,6 +39,76 @@
   </form>
 </section>
 <script>
+  // ---- city autocomplete (server proxies Open-Meteo geocoding; selection sends only the place id)
+  (() => {
+    const input = document.getElementById('city'), list = document.getElementById('city-options');
+    const placeId = document.getElementById('place_id'), status = document.getElementById('city-status');
+    const defaultHint = 'Pick a suggestion for an exact match, or type “City, State, Country”.';
+    let items = [], active = -1, timer = null, ctrl = null;
+    const cache = new Map();
+
+    const setStatus = (text, ok = false) => { status.textContent = text; status.classList.toggle('ok', ok); };
+    const close = () => { list.hidden = true; input.setAttribute('aria-expanded', 'false');
+                          input.removeAttribute('aria-activedescendant'); active = -1; };
+    const highlight = i => {
+      active = i;
+      [...list.children].forEach((li, n) => li.setAttribute('aria-selected', n === i ? 'true' : 'false'));
+      if (i >= 0) { input.setAttribute('aria-activedescendant', `city-opt-${i}`); list.children[i].scrollIntoView({block: 'nearest'}); }
+    };
+    const choose = i => {
+      const p = items[i]; if (!p) return;
+      input.value = p.label; placeId.value = p.id;
+      setStatus(`✓ ${p.label} (${p.latitude.toFixed(2)}, ${p.longitude.toFixed(2)})`, true);
+      close();
+    };
+    const render = places => {
+      items = places; list.replaceChildren();
+      places.forEach((p, i) => {
+        const li = document.createElement('li');
+        li.id = `city-opt-${i}`; li.setAttribute('role', 'option');
+        const name = document.createElement('strong'); name.textContent = p.name;
+        const where = document.createElement('span'); where.textContent = [p.admin1, p.country].filter(Boolean).join(', ');
+        li.append(name, where);
+        li.addEventListener('mousedown', e => { e.preventDefault(); choose(i); });
+        list.append(li);
+      });
+      list.hidden = !places.length; input.setAttribute('aria-expanded', String(!!places.length));
+      highlight(places.length ? 0 : -1);
+    };
+    const show = data => {
+      render(data);
+      setStatus(data.length ? defaultHint : 'No matching places. Check the spelling.');
+    };
+    const search = async q => {
+      if (cache.has(q)) return show(cache.get(q));
+      ctrl?.abort(); ctrl = new AbortController();
+      setStatus('Searching…');
+      try {
+        const r = await fetch(`/api/places?q=${encodeURIComponent(q)}`, {signal: ctrl.signal});
+        const data = await r.json();
+        if (input.value.trim() !== q) return;  // user kept typing: this answer is stale
+        if (!r.ok) { setStatus(data.error || 'Place search is unavailable; you can still type the full name.'); return; }
+        cache.set(q, data); show(data);
+      } catch (e) { if (e.name !== 'AbortError') setStatus('Place search is unavailable; you can still type the full name.'); }
+    };
+    input.addEventListener('input', () => {
+      placeId.value = '';                      // edited text no longer matches the chosen place
+      items = []; list.replaceChildren(); close();  // never leave old suggestions selectable
+      clearTimeout(timer);
+      const q = input.value.trim();
+      if (q.length < 2) { close(); setStatus(defaultHint); return; }
+      timer = setTimeout(() => search(q), 250);
+    });
+    input.addEventListener('keydown', e => {
+      if (list.hidden) { if (e.key === 'ArrowDown' && items.length) { list.hidden = false; highlight(0); } return; }
+      if (e.key === 'ArrowDown') { e.preventDefault(); highlight((active + 1) % items.length); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); highlight((active - 1 + items.length) % items.length); }
+      else if (e.key === 'Enter' && active >= 0) { e.preventDefault(); choose(active); }
+      else if (e.key === 'Escape') { close(); }
+    });
+    input.addEventListener('blur', () => setTimeout(close, 100));
+  })();
+
   const form = document.getElementById('report-form');
   document.querySelectorAll('.presets button').forEach(b => b.addEventListener('click', () => {
     const end = new Date(form.end.max + 'T00:00:00Z');          // work in UTC: no DST/timezone drift

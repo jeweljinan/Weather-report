@@ -9,8 +9,8 @@ formatted PDF report with ReportLab. A command-line interface is included too.
 
 | Requirement | Implementation |
 |---|---|
-| City + date range input | Flask form (city with suggestions, date pickers, quick-range buttons) and CLI |
-| Geocoding | Open-Meteo Geocoding API; `"Kharagpur, West Bengal, India"` uses the state/country to choose between places with the same name. Also accepts input without commas (`Kolkata West Bengal`) and common abbreviations (`USA`, `UK`, `WB`) |
+| City + date range input | Flask form with **city autocomplete** (type "thri" → pick *Thrissur, Kerala, India*), date pickers, quick-range buttons; plus a CLI |
+| Geocoding | Open-Meteo Geocoding API. A place picked from the suggestions is sent as its geocoding id and re-fetched on the server, so the exact place is used and coordinates are never taken from the browser. Free text (no suggestion picked, or the CLI) is matched smartly: `"Kharagpur, West Bengal, India"` uses the state/country to choose between places with the same name. state/country may come before or after the city, with or without commas (`kerala thrissur`, `Kolkata West Bengal`), and common abbreviations work (`USA`, `UK`, `WB`) |
 | Weather parameters | Daily max / min / mean temperature, mean (and min/max) relative humidity, precipitation |
 | Data processing | Duplicate dates removed, impossible values discarded, short temperature/humidity gaps (≤ 3 days) interpolated, empty days (archive lag) dropped; missing rainfall is **not** invented |
 | Statistics | Avg / max / min temperature (with dates), avg humidity, total rainfall, max daily rainfall, rainy days, diurnal range, monthly breakdown |
@@ -21,7 +21,7 @@ formatted PDF report with ReportLab. A command-line interface is included too.
 | Multi-user safety | Thread-safe chart rendering, atomic cache writes, unique folder per report, reports auto-deleted after 24 h |
 
 **Bonus items done:** CSV export of processed data · on-disk API response cache (24 h) ·
-unit tests (42, pytest) · Docker / Docker Compose.
+unit tests (61, pytest) · Docker / Docker Compose.
 
 ## Project structure
 
@@ -59,8 +59,8 @@ docker compose build
 docker compose up -d          # start in the background
 ```
 
-Open <http://localhost:5000>, enter a city (e.g. `Kolkata, West Bengal, India`), pick start
-and end dates, and click **Generate report**. The results page shows the summary, observations,
+Open <http://localhost:5000>, start typing a city (e.g. `thri`) and pick it from the
+suggestions (arrow keys + Enter, or click), choose start and end dates, and click **Generate report**. The results page shows the summary, observations,
 charts and a data preview, with **Download PDF**, **View PDF** and **Download CSV** buttons.
 
 ```bash

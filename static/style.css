@@ -29,3 +29,13 @@ th, td { padding:6px 10px; border-bottom:1px solid var(--rule); text-align:right
 th { background:#f0f4fa; }
 footer { text-align:center; color:var(--muted); font-size:.8rem; padding:24px; }
 @media (max-width:640px){ .row, .kpis { grid-template-columns:1fr; } }
+
+/* city autocomplete */
+.combo { position:relative; }
+.combo ul { position:absolute; z-index:10; left:0; right:0; top:calc(100% + 4px); margin:0; padding:4px 0; list-style:none;
+            background:#fff; border:1px solid #cfd6df; border-radius:6px; box-shadow:0 6px 18px rgba(0,0,0,.08); max-height:280px; overflow-y:auto; }
+.combo li { padding:8px 12px; cursor:pointer; display:flex; gap:8px; align-items:baseline; }
+.combo li span { color:var(--muted); font-size:.85rem; }
+.combo li[aria-selected="true"], .combo li:hover { background:#eaf2fd; }
+.hint { display:block; margin-top:6px; color:var(--muted); font-size:.8rem; }
+.hint.ok { color:#0a7a2f; }

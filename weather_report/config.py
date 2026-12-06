@@ -6,6 +6,7 @@ OUTPUT_DIR = BASE_DIR / "output"
 CACHE_DIR = BASE_DIR / ".cache"
 
 GEOCODING_URL = "https://geocoding-api.open-meteo.com/v1/search"
+GEOCODING_GET_URL = "https://geocoding-api.open-meteo.com/v1/get"
 ARCHIVE_URL = "https://archive-api.open-meteo.com/v1/archive"
 
 DAILY_VARIABLES = [

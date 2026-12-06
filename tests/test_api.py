@@ -99,7 +99,9 @@ def test_state_abbreviation():
 
 def test_short_code_does_not_substring_match():
     # "us" must not match inside "Russia"
-    with mock.patch.object(api.requests, "get", return_value=fake_response(body=RU_RESULTS)):
+    def fake_get(url, params, timeout):
+        return fake_response(body=RU_RESULTS if params["name"] == "Moscow" else {})
+    with mock.patch.object(api.requests, "get", side_effect=fake_get):
         with pytest.raises(api.CityNotFoundError):
             api.geocode("Moscow, US")
 
@@ -139,3 +141,65 @@ def test_rate_limit_message(monkeypatch):
     with mock.patch.object(api.requests, "get", return_value=fake_response(429, {"error": True})):
         with pytest.raises(api.WeatherAPIError, match="rate-limiting"):
             api.geocode("Kolkata")
+
+
+THRISSUR = {"results": [
+    {"name": "Thrissur", "latitude": 10.52, "longitude": 76.21, "country": "India",
+     "country_code": "IN", "admin1": "Kerala", "population": 315957},
+]}
+KERALA_VILLAGE = {"results": [
+    {"name": "Kerala", "latitude": 26.0, "longitude": 85.0, "country": "India",
+     "country_code": "IN", "admin1": "Bihar", "population": 0},
+]}
+
+
+def _thrissur_get(url, params, timeout):
+    name = params["name"].lower()
+    body = THRISSUR if name == "thrissur" else KERALA_VILLAGE if name == "kerala" else {}
+    return fake_response(body=body)
+
+
+@pytest.mark.parametrize("query", ["kerala thrissur", "Kerala, Thrissur", "thrissur kerala",
+                                   "Thrissur, Kerala", "Thrissur, Kerala, India", "Kerala Thrissur India"])
+def test_state_before_or_after_city(query):
+    with mock.patch.object(api.requests, "get", side_effect=_thrissur_get):
+        loc = api.geocode(query)
+    assert (loc.name, loc.admin1) == ("Thrissur", "Kerala")
+
+
+# ---- autocomplete
+def test_search_places_prefix_and_state_first():
+    def fake_get(url, params, timeout):
+        return fake_response(body=THRISSUR if params["name"].lower() in ("thri", "thrissur") else
+                             KERALA_VILLAGE if params["name"].lower() == "kerala" else {})
+    with mock.patch.object(api.requests, "get", side_effect=fake_get):
+        assert [p.display_name for p in api.search_places("thri")] == \
+            ["Thrissur, Kerala, India"]
+        assert api.search_places("kerala thrissur")[0].name == "Thrissur"
+        assert api.search_places("zzzz") == []
+
+
+def test_search_places_ranks_by_population_and_limits():
+    with mock.patch.object(api.requests, "get", return_value=fake_response(body=RESULTS)):
+        places = api.search_places("Kharagpur", limit=1)
+    assert len(places) == 1 and places[0].admin1 == "West Bengal"
+
+
+def test_location_by_id():
+    body = dict(THRISSUR["results"][0], id=1254187)
+    with mock.patch.object(api.requests, "get", return_value=fake_response(body=body)) as get:
+        loc = api.location_by_id(1254187)
+    assert loc.display_name == "Thrissur, Kerala, India" and loc.id == 1254187
+    assert get.call_args.kwargs["params"] == {"id": 1254187}
+
+
+def test_location_by_id_not_found(monkeypatch):
+    monkeypatch.setattr(api.config, "RETRY_BACKOFF_SECONDS", 0)
+    with mock.patch.object(api.requests, "get", return_value=fake_response(404, {"error": True, "reason": "Not found"})):
+        with pytest.raises(api.CityNotFoundError):
+            api.location_by_id(999999999)
+
+
+def test_location_by_id_rejects_bad_ids():
+    with pytest.raises(ValueError):
+        api.location_by_id(-5)
